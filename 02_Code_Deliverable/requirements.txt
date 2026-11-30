@@ -1,0 +1,10 @@
+pymc>=5.0.0
+arviz>=0.17.0
+pytensor>=2.18.0
+numpy>=1.26.0
+pandas>=2.0.0
+scipy>=1.11.0
+matplotlib>=3.8.0
+yfinance>=0.2.36
+ipykernel>=6.29.0
+ipywidgets>=8.1.0
