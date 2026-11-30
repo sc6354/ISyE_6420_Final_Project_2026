@@ -5,8 +5,19 @@
 \usepackage{booktabs}
 \usepackage{hyperref}
 \usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{float}
 \usepackage[numbers,sort&compress]{natbib}
+\usepackage{titlesec}
+\setcounter{secnumdepth}{0}
 
+% Center section headings and set a smaller font size (e.g., \large or \normalsize)
+\titleformat{\section}[block]
+  {\normalfont\large\bfseries\centering}
+  {\thesection}
+  {0.75em}
+  {}
+  
 \hypersetup{
     colorlinks=true,
     linkcolor=blue,
@@ -14,8 +25,23 @@
     urlcolor=blue
 }
 
+\makeatletter
+\renewcommand{\@maketitle}{%
+  \newpage
+  \null
+  \vskip 1em%
+  \begin{center}%
+    {\LARGE \@title \par}%
+    \vskip 0.8em%
+    {\large \@author \quad \vskip 0.1em%
+    \quad \@date \par}%
+  \end{center}%
+  \par
+  \vskip 1em}
+\makeatother
+
 \title{\textbf{Bayesian Hierarchical and Heavy-Tailed Modeling of Daily Log Returns in Equity and Commodity Futures}}
-\author{ISyE 6420: Bayesian Statistics Course Project (Fall 2026)}
+\author{ISyE 6420: Bayesian Statistics Course Project}
 \date{December 6, 2026}
 
 \begin{document}
@@ -35,7 +61,14 @@ Daily closing prices for \texttt{ES=F}, \texttt{ZC=F}, and \texttt{CL=F} are ret
 \end{equation}
 Working with log returns reduces level shifts across continuous front-month contract rolls, though extreme single-day moves around contract expirations remain an important practical caveat in continuous futures series.
 
-The following are distinct empirical behavior of each contract type observed from exploratory time-series and distribution checks prior to modeling:
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{Futures Price Trajectories.png}
+    \caption{Futures price trajectories, daily percentage log returns, and return distributions across \texttt{ES=F}, \texttt{ZC=F}, and \texttt{CL=F}.}
+    \label{fig:futures_exploratory_overview}
+\end{figure}
+
+In Figure 1, the following are distinct empirical behavior of each contract type are observed prior to modeling:
 \begin{itemize}
     \item \textbf{\texttt{ES\_SP500} (\texttt{ES=F}):} Over the observed sample, the closing price trends steadily upward while daily log returns remain tightly concentrated near zero, interrupted by a sharp volatility burst and a deep downside drop around early 2025.
     \item \textbf{\texttt{Corn} (\texttt{ZC=F}):} The closing price declines sharply from its early highs into a lower trading band, with occasional large negative return spikes resulting in slightly negative mean and median daily log returns.
@@ -43,7 +76,7 @@ The following are distinct empirical behavior of each contract type observed fro
 \end{itemize}
 
 \section{Bayesian Model Formulation}
-All posterior distributions are approximated via \texttt{PyMC}'s NUTS sampler (\texttt{random\_seed=6420}) \citep{abrilpla2023}, with log-likelihoods computed via \texttt{pm.compute\_log\_likelihood}, posterior predictive draws generated via \texttt{pm.sample\_posterior\_predictive(..., extend\_inferencedata=True)}, and diagnostics/comparisons performed in \texttt{ArviZ} \citep{kumar2019}.
+All posterior distributions are approximated via \texttt{PyMC}'s NUTS sampler (\texttt{random\_seed=6420}) \citep{abrilpla2023}, with log-likelihoods computed via \texttt{pm.compute\_log\_likelihood}, posterior predictive draws generated via \texttt{pm.sample\_posterior\_predictive(..., extend\_inferencedata=True)}, and diagnostics/comparisons performed in \texttt{ArviZ} \citep{kumar2019}. Partial pooling across contracts links the three futures series through shared hyperpriors while allowing each contract to retain its own return mean and dispersion, balancing cross-asset information sharing against contract-specific market dynamics.
 
 \subsection{Model 1: Hierarchical Gaussian Model}
 As a baseline benchmark, I model percentage daily log returns with contract-specific means $\mu_j$ and log-standard-deviations $\ln \sigma_j$ partially pooled across assets:
@@ -52,23 +85,17 @@ As a baseline benchmark, I model percentage daily log returns with contract-spec
     \mu_j \mid \mu_0, \tau_\mu &\stackrel{\text{ind}}{\sim} \mathcal{N}(\mu_0, \tau_\mu^2), \qquad
     \ln \sigma_j \mid \eta_0, \tau_\sigma \stackrel{\text{ind}}{\sim} \mathcal{N}(\eta_0, \tau_\sigma^2),
 \end{align}
-with weakly informative hyperpriors $\mu_0 \sim \mathcal{N}(0, 0.5^2)$, $\eta_0 \sim \mathcal{N}(0, 1^2)$, $\tau_\mu \sim \text{Half-}\mathcal{N}(0.25)$, and $\tau_\sigma \sim \text{Half-}\mathcal{N}(0.5)$ \citep{stanpriors,gelman2020}. I also track the implied Gaussian tail-drop probability $\mathbb{P}(Y \le -3\% \mid \mu_j, \sigma_j)$ for each contract.
+with weakly informative hyperpriors $\mu_0 \sim \mathcal{N}(0, 0.5^2)$, $\eta_0 \sim \mathcal{N}(0, 1^2)$, $\tau_\mu \sim \text{Half-}\mathcal{N}(0.25)$, and $\tau_\sigma \sim \text{Half-}\mathcal{N}(0.5)$ \citep{stanpriors,gelman2020}. I test this hierarchical Gaussian model first because normality is the standard textbook and risk-modeling baseline, providing a clear reference point to see where light Gaussian tails underpredict extreme daily moves or force inflated volatility estimates. I also track the implied Gaussian tail-drop probability $\mathbb{P}(Y \le -3\% \mid \mu_j, \sigma_j)$ for each contract.
 
 \subsection{Model 2: Hierarchical Student-$t$ Model}
-To capture heavy tails and extreme return observations without letting isolated shocks distort contract means or scales, we replace the Gaussian likelihood with a Student-$t$ likelihood:
+To capture heavy tails and extreme return observations without letting isolated shocks distort contract means or scales, I replace the Gaussian likelihood with a Student-$t$ likelihood:
 \begin{align}
     y_{t,j} \mid \nu, \mu_j, s_j &\stackrel{\text{ind}}{\sim} \text{Student-}t(\nu, \mu_j, s_j), \\
     \nu &= 1 + \tilde{\nu}, \qquad \tilde{\nu} \sim \text{Gamma}(2, 0.1),
 \end{align}
-where $s_j = \exp(\ln s_j)$ is the scale parameter and $\nu > 1$ governs tail heaviness (smaller $\nu$ indicates heavier tails; as $\nu \to \infty$, the Student-$t$ likelihood approaches a Gaussian likelihood). For $\nu > 2$, the implied marginal standard deviation is $s_j \sqrt{\nu / (\nu - 2)}$.
+where $s_j = \exp(\ln s_j)$ is the scale parameter and $\nu > 1$ governs tail heaviness (smaller $\nu$ indicates heavier tails; as $\nu \to \infty$, the Student-$t$ likelihood approaches a Gaussian likelihood). I test this model specifically to separate routine day-to-day return dispersion ($s_j$) from tail shock intensity ($\nu$) and to evaluate whether allowing heavier tails improves out-of-sample predictive accuracy and tail behavior relative to the Gaussian baseline. For $\nu > 2$, the implied marginal standard deviation is $s_j \sqrt{\nu / (\nu - 2)}$.
 
 \section{Results, Diagnostics, and Model Comparison}
-In the hierarchical Gaussian baseline, sampling converged ($\hat{R} \le 1.0057$, bulk ESS $\ge 812.6791$, tail ESS $\ge 675.8436$), with daily mean estimates near zero and volatility ordered from \texttt{ES\_SP500} ($\hat{\sigma} = 0.9664$, 95\% ETI $[0.9237, 1.0105]$) to \texttt{Corn} ($\hat{\sigma} = 1.5357$, 95\% ETI $[1.4692, 1.6048]$) to \texttt{WTI\_Crude} ($\hat{\sigma} = 2.5188$, 95\% ETI $[2.4093, 2.6365]$). Under the hierarchical Student-$t$ model, posterior inference indicates pronounced heavy tails with $\hat{\nu} = 4.3880$ (95\% ETI $[3.7785, 5.0988]$), lower scale estimates ($\hat{s} = 0.6799$ for \texttt{ES\_SP500}, $1.0951$ for \texttt{Corn}, and $1.8501$ for \texttt{WTI\_Crude}), and implied marginal standard deviations ($\hat{\sigma}_{\text{imp}} = 0.9249$, $1.4899$, and $2.5171$, respectively) consistent with the Gaussian model, with $\hat{R} \le 1.0007$ and bulk ESS $\ge 5597.7812$ (noting $61$ post-tuning divergences in the Student-$t$ run).
-
-Forest-plot comparisons of the 50\% and 95\% credible intervals for \texttt{scale\_asset} and \texttt{implied\_sd} highlight two structural findings: first, return dispersion separates cleanly across contracts with non-overlapping 95\% intervals (\texttt{ES\_SP500} $<$ \texttt{Corn} $<$ \texttt{WTI\_Crude}); second, for every contract, \texttt{implied\_sd} sits noticeably above \texttt{scale\_asset} because finite degrees of freedom ($\hat{\nu} = 4.3880$) inflate marginal variance by $\sqrt{\nu / (\nu - 2)}$ relative to the core day-to-day scale $s_j$.
-
-PSIS-LOO model comparison via \texttt{az.compare} \citep{vehtari2017} ranks the Hierarchical Student-$t$ model first ($\text{ELPD} = -5200.0$, $\text{SE} = 58.0$, $p = 7.0$, weight $= 1.0$) ahead of the Hierarchical Normal model ($\text{ELPD} = -5500.0$, $\text{SE} = 110.0$, $\Delta\text{ELPD} = -300.0$, $\text{dSE} = 81.0$, $p = 24.7$, weight $= 0.0$), while flagging a Pareto-$\hat{k} > 0.70$ warning on the Gaussian fit due to influential extreme return days. Posterior predictive histogram checks on the Student-$t$ model \citep{gelman2020} confirm good alignment with the observed return peaks and tails across all three contracts.
-
 \begin{table}[h!]
 \centering
 \caption{Posterior and PSIS-LOO Model Comparison Summary (Reported to 4 Decimal Places)}
@@ -86,8 +113,18 @@ Student-$t$ & $s_{\text{WTI}}$ & 1.8501 & 0.0605 & 1.7302 & 1.9701 \\
 \end{tabular}
 \end{table}
 
+Table 1 summarizes the posterior estimates for the hierarchical Student-$t$ model alongside the PSIS-LOO out-of-sample model comparison metrics, all rounded to four decimal places. In the hierarchical Gaussian baseline, sampling converged ($\hat{R} \le 1.0057$, bulk ESS $\ge 812.6791$, tail ESS $\ge 675.8436$), with daily mean estimates near zero and volatility ordered from \texttt{ES\_SP500} ($\hat{\sigma} = 0.9664$, 95\% ETI $[0.9237, 1.0105]$) to \texttt{Corn} ($\hat{\sigma} = 1.5357$, 95\% ETI $[1.4692, 1.6048]$) to \texttt{WTI\_Crude} ($\hat{\sigma} = 2.5188$, 95\% ETI $[2.4093, 2.6365]$). Under the hierarchical Student-$t$ model, posterior inference indicates pronounced heavy tails with $\hat{\nu} = 4.3880$ (95\% ETI $[3.7785, 5.0988]$), lower scale estimates ($\hat{s} = 0.6799$ for \texttt{ES\_SP500}, $1.0951$ for \texttt{Corn}, and $1.8501$ for \texttt{WTI\_Crude}), and implied marginal standard deviations ($\hat{\sigma}_{\text{imp}} = 0.9249$, $1.4899$, and $2.5171$, respectively) consistent with the Gaussian model, with $\hat{R} \le 1.0007$ and bulk ESS $\ge 5597.7812$ (noting $61$ post-tuning divergences in the Student-$t$ run).
+
+Forest-plot comparisons of the 50\% and 95\% credible intervals for \texttt{scale\_asset} and \texttt{implied\_sd} highlight two structural findings: first, return dispersion separates cleanly across contracts with non-overlapping 95\% intervals (\texttt{ES\_SP500} $<$ \texttt{Corn} $<$ \texttt{WTI\_Crude}); second, for every contract, \texttt{implied\_sd} sits noticeably above \texttt{scale\_asset} because finite degrees of freedom ($\hat{\nu} = 4.3880$) inflate marginal variance by $\sqrt{\nu / (\nu - 2)}$ relative to the core day-to-day scale $s_j$.
+
+PSIS-LOO model comparison via \texttt{az.compare} \citep{vehtari2017} ranks the Hierarchical Student-$t$ model first ($\text{ELPD} = -5200.0$, $\text{SE} = 58.0$, $p = 7.0$, weight $= 1.0$) ahead of the Hierarchical Normal model ($\text{ELPD} = -5500.0$, $\text{SE} = 110.0$, $\Delta\text{ELPD} = -300.0$, $\text{dSE} = 81.0$, $p = 24.7$, weight $= 0.0$), demonstrating a substantial out-of-sample predictive gain of $300.0$ log-predictive units ($\text{dSE} = 81.0$) with a much lower effective parameter count ($p = 7.0$ vs. $24.7$) while flagging a Pareto-$\hat{k} > 0.70$ warning on the Gaussian fit due to influential extreme return days. Posterior predictive histogram checks on the Student-$t$ model \citep{gelman2020} confirm good alignment with the observed return peaks and tails across all three contracts.
+
+
 \section{Limitations and Future Work}
 This analysis assumes constant volatility over the sample window for each contract, uses continuous front-month prices without explicit roll-adjustment or cross-asset correlation structure, and recorded $61$ post-tuning divergences in the Student-$t$ NUTS run. Natural extensions include stochastic volatility or regime change-points \citep{wilmott2007}, reparameterization or higher \texttt{target\_accept} to eliminate divergences \citep{gelman2020}, multivariate heavy-tailed dependence across futures, and sensitivity checks under alternative weakly informative prior scales \citep{stanpriors}.
+
+\section{Conclusion}
+Hierarchical Bayesian modeling in \texttt{PyMC} and \texttt{ArviZ} demonstrates that daily log returns across \texttt{ES=F}, \texttt{ZC=F}, and \texttt{CL=F} exhibit clear cross-asset dispersion ordering and substantial heavy tails ($\hat{\nu} = 4.3880$). Accounting for heavy tails via the hierarchical Student-$t$ model improves out-of-sample predictive fit under PSIS-LOO over the hierarchical Gaussian baseline while preserving contract-level scale and marginal volatility estimates. For practitioners, traders, and risk managers evaluating equity, agricultural, and energy futures, relying on normal return assumptions or ignoring heavy tails can understate extreme tail risk and distort risk budgets, whereas a hierarchical heavy-tailed model provides a more realistic and coherent basis for uncertainty quantification and downside risk assessment. These considerations remain especially relevant as futures markets expand into new product segments with CME Group's launch of single stock futures on July 27, 2026, where heavy-tailed price movements and cross-asset risk dynamics directly affect margin and risk management.
 
 \begin{thebibliography}{9}
 \bibitem{powell2017}
