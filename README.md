@@ -5,6 +5,3 @@
 - `02_Code_Deliverable/futures_bayesian_analysis.ipynb`: Reproducible PyMC & ArviZ Jupyter notebook (`RANDOM_SEED = 6420`).
 - `02_Code_Deliverable/requirements.txt`: Python package requirements for the code deliverable.
 - `02_Code_Deliverable/data/`: Local CSV data directory (`data/futures_daily_prices.csv`).
-
-## Canvas Submission Reminder
-Upload the compiled PDF report and `.ipynb` code file directly to Canvas (do not upload a `.zip` archive).
